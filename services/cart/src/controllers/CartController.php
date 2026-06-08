@@ -1,0 +1,172 @@
+<?php
+class CartController {
+
+    private function requireAuth() {
+        if (!empty($_GET['user_id'])) {
+            $_SESSION['user_id'] = intval($_GET['user_id']);
+            $_SESSION['nombre']  = $_GET['nombre'] ?? '';
+            $_SESSION['rol']     = $_GET['rol']    ?? 'cliente';
+        }
+        if (empty($_SESSION['user_id'])) {
+            header('Location: http://localhost:8001/login'); exit;
+        }
+    }
+
+    private function sessionParams() {
+        return http_build_query([
+            'user_id' => $_SESSION['user_id'],
+            'nombre'  => $_SESSION['nombre'],
+            'rol'     => $_SESSION['rol'],
+        ]);
+    }
+
+    private function getProducto($product_id) {
+        $resp = @file_get_contents('http://products/api/producto?id=' . $product_id);
+        if (!$resp) return ['nombre' => 'Producto #'.$product_id, 'precio' => 0, 'imagen_url' => '', 'categoria' => ''];
+        $data = json_decode($resp, true);
+        return is_array($data) && !empty($data) ? $data : ['nombre' => 'Producto #'.$product_id, 'precio' => 0, 'imagen_url' => '', 'categoria' => ''];
+    }
+
+    private function getStock($product_id) {
+        $resp = @file_get_contents('http://inventory/api/stock?product_id=' . $product_id);
+        if (!$resp) return 99; // si inventory no responde, asumimos stock disponible
+        $data = json_decode($resp, true);
+        return isset($data['cantidad']) ? (int)$data['cantidad'] : 99;
+    }
+
+    public function index() {
+        $this->requireAuth();
+
+        $db   = getDB();
+        $stmt = $db->prepare('SELECT * FROM cart WHERE user_id = ?');
+        $stmt->execute([$_SESSION['user_id']]);
+        $items = $stmt->fetchAll();
+
+        $productos = [];
+        $total     = 0;
+        foreach ($items as $item) {
+            $prod     = $this->getProducto($item['product_id']);
+            $stock    = $this->getStock($item['product_id']);
+            $precio   = (float)($prod['precio'] ?? 0);
+            $cantidad = (int)$item['cantidad'];
+            $subtotal = $precio * $cantidad;
+            $total   += $subtotal;
+            $productos[] = [
+                'product_id'       => $item['product_id'],
+                'cantidad'         => $cantidad,
+                'nombre'           => $prod['nombre']    ?? 'Producto #'.$item['product_id'],
+                'precio'           => $precio,
+                'imagen_url'       => $prod['imagen_url'] ?? '',
+                'categoria'        => $prod['categoria']  ?? '',
+                'stock_disponible' => $stock,
+                'agotado'          => $stock <= 0,
+                'subtotal'         => $subtotal,
+            ];
+        }
+
+        $error   = $_SESSION['error']   ?? null;
+        $success = $_SESSION['success'] ?? null;
+        unset($_SESSION['error'], $_SESSION['success']);
+        require_once __DIR__ . '/../views/carrito.php';
+    }
+
+    public function agregar() {
+        $this->requireAuth();
+
+        $product_id = intval($_POST['product_id'] ?? 0);
+        $cantidad   = intval($_POST['cantidad']   ?? 1);
+
+        if (!$product_id || $cantidad < 1) {
+            header('Location: http://localhost:8002/productos?' . $this->sessionParams()); exit;
+        }
+
+        $db   = getDB();
+        $stmt = $db->prepare(
+            'INSERT INTO cart (user_id, product_id, cantidad)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE cantidad = cantidad + ?'
+        );
+        $stmt->execute([$_SESSION['user_id'], $product_id, $cantidad, $cantidad]);
+
+        $_SESSION['success'] = 'Producto agregado al carrito.';
+        header('Location: /carrito?' . $this->sessionParams()); exit;
+    }
+
+    public function actualizar() {
+        $this->requireAuth();
+
+        $product_id = intval($_GET['id'] ?? $_POST['product_id'] ?? 0);
+        $accion     = $_GET['accion'] ?? null;
+
+        if (!$product_id) { header('Location: /carrito?' . $this->sessionParams()); exit; }
+
+        $db   = getDB();
+        $stmt = $db->prepare('SELECT cantidad FROM cart WHERE user_id = ? AND product_id = ?');
+        $stmt->execute([$_SESSION['user_id'], $product_id]);
+        $row    = $stmt->fetch();
+        $actual = (int)($row['cantidad'] ?? 0);
+
+        if ($accion === 'sumar') {
+            $nueva = $actual + 1;
+        } elseif ($accion === 'restar') {
+            $nueva = $actual - 1;
+        } else {
+            $nueva = intval($_POST['cantidad'] ?? 1);
+        }
+
+        if ($nueva < 1) {
+            $stmt = $db->prepare('DELETE FROM cart WHERE user_id = ? AND product_id = ?');
+            $stmt->execute([$_SESSION['user_id'], $product_id]);
+        } else {
+            $stmt = $db->prepare('UPDATE cart SET cantidad = ? WHERE user_id = ? AND product_id = ?');
+            $stmt->execute([$nueva, $_SESSION['user_id'], $product_id]);
+        }
+
+        header('Location: /carrito?' . $this->sessionParams()); exit;
+    }
+
+    public function quitar() {
+        $this->requireAuth();
+
+        $product_id = intval($_GET['id'] ?? $_GET['product_id'] ?? 0);
+        if (!$product_id) { header('Location: /carrito?' . $this->sessionParams()); exit; }
+
+        $db   = getDB();
+        $stmt = $db->prepare('DELETE FROM cart WHERE user_id = ? AND product_id = ?');
+        $stmt->execute([$_SESSION['user_id'], $product_id]);
+
+        $_SESSION['success'] = 'Producto eliminado del carrito.';
+        header('Location: /carrito?' . $this->sessionParams()); exit;
+    }
+
+    public function vaciar() {
+        $this->requireAuth();
+
+        $db   = getDB();
+        $stmt = $db->prepare('DELETE FROM cart WHERE user_id = ?');
+        $stmt->execute([$_SESSION['user_id']]);
+
+        $_SESSION['success'] = 'Carrito vaciado.';
+        header('Location: /carrito?' . $this->sessionParams()); exit;
+    }
+
+    public function confirmar() {
+        $this->requireAuth();
+
+        $db   = getDB();
+        $stmt = $db->prepare('SELECT * FROM cart WHERE user_id = ?');
+        $stmt->execute([$_SESSION['user_id']]);
+        $items = $stmt->fetchAll();
+
+        if (empty($items)) {
+            $_SESSION['error'] = 'Tu carrito esta vacio.';
+            header('Location: /carrito?' . $this->sessionParams()); exit;
+        }
+
+        $stmt = $db->prepare('DELETE FROM cart WHERE user_id = ?');
+        $stmt->execute([$_SESSION['user_id']]);
+
+        $_SESSION['success'] = '¡Pedido confirmado! Gracias por tu compra.';
+        header('Location: /carrito?' . $this->sessionParams()); exit;
+    }
+}

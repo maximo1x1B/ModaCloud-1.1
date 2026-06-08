@@ -1,0 +1,145 @@
+﻿version: '3.8'
+
+services:
+
+  # ─── AUTH ────────────────────────────────────────────
+  auth:
+    build: ./services/auth
+    ports:
+      - "8001:80"
+    volumes:
+      - ./services/auth/src:/var/www/html
+    environment:
+      MYSQL_HOST: mysql_auth
+      MYSQL_USER: root
+      MYSQL_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_auth
+    depends_on:
+      - mysql_auth
+
+  mysql_auth:
+    image: mysql:5.7
+    ports:
+      - "3307:3306"
+    command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_auth
+    volumes:
+      - ./services/auth/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_auth_data:/var/lib/mysql
+
+  # ─── PRODUCTS ─────────────────────────────────────────
+  products:
+    build: ./services/products
+    ports:
+      - "8002:80"
+    volumes:
+      - ./services/products/src:/var/www/html
+    environment:
+      MYSQL_HOST: mysql_products
+      MYSQL_USER: root
+      MYSQL_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_products
+    depends_on:
+      - mysql_products
+
+  mysql_products:
+    image: mysql:5.7
+    ports:
+      - "3308:3306"
+    command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_products
+    volumes:
+      - ./services/products/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_products_data:/var/lib/mysql
+
+  # ─── SUPPLIERS ────────────────────────────────────────
+  suppliers:
+    build: ./services/suppliers
+    ports:
+      - "8003:80"
+    volumes:
+      - ./services/suppliers/src:/var/www/html
+    environment:
+      MYSQL_HOST: mysql_suppliers
+      MYSQL_USER: root
+      MYSQL_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_suppliers
+    depends_on:
+      - mysql_suppliers
+
+  mysql_suppliers:
+    image: mysql:5.7
+    ports:
+      - "3309:3306"
+    command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_suppliers
+    volumes:
+      - ./services/suppliers/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_suppliers_data:/var/lib/mysql
+
+  # ─── INVENTORY ────────────────────────────────────────
+  inventory:
+    build: ./services/inventory
+    ports:
+      - "8004:80"
+    volumes:
+      - ./services/inventory/src:/var/www/html
+    environment:
+      MYSQL_HOST: mysql_inventory
+      MYSQL_USER: root
+      MYSQL_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_inventory
+    depends_on:
+      - mysql_inventory
+
+  mysql_inventory:
+    image: mysql:5.7
+    ports:
+      - "3310:3306"
+    command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_inventory
+    volumes:
+      - ./services/inventory/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_inventory_data:/var/lib/mysql
+
+  # ─── CART ─────────────────────────────────────────────
+  cart:
+    build: ./services/cart
+    ports:
+      - "8005:80"
+    volumes:
+      - ./services/cart/src:/var/www/html
+    environment:
+      MYSQL_HOST: mysql_cart
+      MYSQL_USER: root
+      MYSQL_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_cart
+    depends_on:
+      - mysql_cart
+
+  mysql_cart:
+    image: mysql:5.7
+    ports:
+      - "3311:3306"
+    command: mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: modacloud123
+      MYSQL_DATABASE: db_cart
+    volumes:
+      - ./services/cart/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_cart_data:/var/lib/mysql
+
+volumes:
+  mysql_auth_data:
+  mysql_products_data:
+  mysql_suppliers_data:
+  mysql_inventory_data:
+  mysql_cart_data:
