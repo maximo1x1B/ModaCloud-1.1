@@ -126,8 +126,9 @@ class InventoryController {
         header('Location: /inventario'); exit;
     }
 
-    // GET /api/stock?product_id=X  — usado por CartController
+    // GET /api/stock?product_id=X
     public function apiStock() {
+        ob_clean();
         $product_id = intval($_GET['product_id'] ?? 0);
         $db         = getDB();
         $stmt       = $db->prepare(
@@ -140,6 +141,32 @@ class InventoryController {
         $row = $stmt->fetch();
         header('Content-Type: application/json');
         echo json_encode(['cantidad' => max(0, (int)($row['cantidad'] ?? 0))]);
+        exit;
+    }
+
+    // POST /api/descontar
+    public function apiDescontar() {
+        ob_clean();
+        $product_id      = intval($_POST['product_id']      ?? 0);
+        $cantidad        = intval($_POST['cantidad']         ?? 0);
+        $stock_minimo    = intval($_POST['stock_minimo']     ?? 5);
+        $tipo_movimiento = trim($_POST['tipo_movimiento']    ?? 'salida');
+
+        if (!$product_id || !$cantidad) {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => false, 'error' => 'Datos incompletos']);
+            exit;
+        }
+
+        $db   = getDB();
+        $stmt = $db->prepare(
+            'INSERT INTO inventory (product_id, cantidad, stock_minimo, tipo_movimiento)
+             VALUES (?, ?, ?, ?)'
+        );
+        $ok = $stmt->execute([$product_id, $cantidad, $stock_minimo, $tipo_movimiento]);
+
+        header('Content-Type: application/json');
+        echo json_encode(['ok' => $ok]);
         exit;
     }
 }

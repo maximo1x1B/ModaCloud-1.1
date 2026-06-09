@@ -164,10 +164,38 @@ class CartController {
         $items = $stmt->fetchAll();
 
         if (empty($items)) {
-            $_SESSION['error'] = 'Tu carrito esta vacio.';
+            $_SESSION['error'] = 'Tu carrito está vacío.';
             header('Location: /carrito?' . $this->sessionParams()); exit;
         }
 
+        // Verificar stock de todos los productos primero
+        foreach ($items as $item) {
+            $stock = $this->getStock($item['product_id']);
+            if ($stock < (int)$item['cantidad']) {
+                $prod = $this->getProducto($item['product_id']);
+                $_SESSION['error'] = 'Stock insuficiente para ' . $prod['nombre'] . '. Solo hay ' . $stock . ' disponibles.';
+                header('Location: /carrito?' . $this->sessionParams()); exit;
+            }
+        }
+
+        // Descontar stock en inventory via HTTP POST
+        foreach ($items as $item) {
+            $context = stream_context_create([
+                'http' => [
+                    'method'  => 'POST',
+                    'header'  => 'Content-Type: application/x-www-form-urlencoded',
+                    'content' => http_build_query([
+                        'product_id'      => $item['product_id'],
+                        'cantidad'        => $item['cantidad'],
+                        'stock_minimo'    => 5,
+                        'tipo_movimiento' => 'salida',
+                    ]),
+                ]
+            ]);
+            @file_get_contents('http://inventory/api/descontar', false, $context);
+        }
+
+        // Vaciar carrito
         $stmt = $db->prepare('DELETE FROM cart WHERE user_id = ?');
         $stmt->execute([$_SESSION['user_id']]);
 
