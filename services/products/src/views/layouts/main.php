@@ -12,26 +12,37 @@
     <a href="/productos" class="navbar-brand">👗 ModaCloud</a>
     <ul class="navbar-links">
         <li><a href="/productos">Catalogo</a></li>
-        <li>
-            <?php
-            $sp = http_build_query([
-                'user_id' => $_SESSION['user_id'] ?? '',
-                'nombre'  => $_SESSION['nombre']  ?? '',
-                'rol'     => $_SESSION['rol']      ?? '',
-            ]);
-            ?>
-            <a href="http://localhost:8005/carrito?<?= $sp ?>" class="btn btn-outline btn-sm">🛒 Carrito</a>
-        </li>
+
+        <?php
+        $rol = $_SESSION['rol'] ?? 'cliente';
+        $sp  = http_build_query([
+            'user_id' => $_SESSION['user_id'] ?? '',
+            'nombre'  => $_SESSION['nombre']  ?? '',
+            'rol'     => $rol,
+        ]);
+        ?>
+
+        <?php if ($rol === 'cliente'): ?>
+            <li>
+                <a href="http://localhost:8005/carrito?<?= $sp ?>" class="btn btn-outline btn-sm">🛒 Carrito</a>
+            </li>
+
+        <?php elseif ($rol === 'admin' || $rol === 'gerente'): ?>
+            <li><a href="http://localhost:8003/proveedores?<?= $sp ?>">🏭 Proveedores</a></li>
+            <li><a href="http://localhost:8004/inventario?<?= $sp ?>">📦 Inventario</a></li>
+        <?php endif; ?>
+
         <li class="navbar-user">
             👤 <?= htmlspecialchars($_SESSION['nombre'] ?? 'Usuario') ?>
             <span class="badge badge-primary" style="margin-left:4px">
-                <?= ucfirst($_SESSION['rol'] ?? 'cliente') ?>
+                <?= ucfirst($rol) ?>
             </span>
             &nbsp;|&nbsp;
             <a href="http://localhost:8001/logout">Salir</a>
         </li>
     </ul>
 </nav>
+
 <?php if (isset($_SESSION['flash'])): ?>
     <div class="flash flash-<?= $_SESSION['flash']['tipo'] ?>">
         <?= htmlspecialchars($_SESSION['flash']['mensaje']) ?>
@@ -44,6 +55,7 @@
 <?php if (isset($success) && $success): ?>
     <div class="flash flash-exito"><?= htmlspecialchars($success) ?></div>
 <?php endif; ?>
+
 <main class="container">
     <?= $content ?? '' ?>
 </main>

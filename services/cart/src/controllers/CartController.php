@@ -20,17 +20,22 @@ class CartController {
         ]);
     }
 
-    private function getProducto($product_id) {
-        $resp = @file_get_contents('http://products/api/producto?id=' . $product_id);
-        if (!$resp) return ['nombre' => 'Producto #'.$product_id, 'precio' => 0, 'imagen_url' => '', 'categoria' => ''];
+    private function fetchJson($url) {
+        $resp = @file_get_contents($url);
+        if (!$resp) return null;
+        // Quitar BOM si existe
+        $resp = ltrim($resp, "\xEF\xBB\xBF");
         $data = json_decode($resp, true);
-        return is_array($data) && !empty($data) ? $data : ['nombre' => 'Producto #'.$product_id, 'precio' => 0, 'imagen_url' => '', 'categoria' => ''];
+        return (json_last_error() === JSON_ERROR_NONE && is_array($data)) ? $data : null;
+    }
+
+    private function getProducto($product_id) {
+        $data = $this->fetchJson('http://products/api/producto?id=' . $product_id);
+        return $data ?? ['nombre' => 'Producto #'.$product_id, 'precio' => 0, 'imagen_url' => '', 'categoria' => ''];
     }
 
     private function getStock($product_id) {
-        $resp = @file_get_contents('http://inventory/api/stock?product_id=' . $product_id);
-        if (!$resp) return 99; // si inventory no responde, asumimos stock disponible
-        $data = json_decode($resp, true);
+        $data = $this->fetchJson('http://inventory/api/stock?product_id=' . $product_id);
         return isset($data['cantidad']) ? (int)$data['cantidad'] : 99;
     }
 
@@ -54,7 +59,7 @@ class CartController {
             $productos[] = [
                 'product_id'       => $item['product_id'],
                 'cantidad'         => $cantidad,
-                'nombre'           => $prod['nombre']    ?? 'Producto #'.$item['product_id'],
+                'nombre'           => $prod['nombre']     ?? 'Producto #'.$item['product_id'],
                 'precio'           => $precio,
                 'imagen_url'       => $prod['imagen_url'] ?? '',
                 'categoria'        => $prod['categoria']  ?? '',

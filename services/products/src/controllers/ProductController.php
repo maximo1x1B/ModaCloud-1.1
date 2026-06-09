@@ -3,9 +3,9 @@ class ProductController {
 
     private function requireAuth() {
         if (!empty($_GET['user_id'])) {
-            $_SESSION['user_id'] = $_GET['user_id'];
-            $_SESSION['nombre']  = $_GET['nombre']  ?? '';
-            $_SESSION['rol']     = $_GET['rol']     ?? 'cliente';
+            $_SESSION['user_id'] = intval($_GET['user_id']);
+            $_SESSION['nombre']  = $_GET['nombre'] ?? '';
+            $_SESSION['rol']     = $_GET['rol']    ?? 'cliente';
         }
         if (empty($_SESSION['user_id'])) {
             header('Location: http://localhost:8001/login'); exit;
@@ -14,7 +14,8 @@ class ProductController {
 
     private function requireAdmin() {
         $this->requireAuth();
-        if ($_SESSION['rol'] !== 'admin') {
+        $rol = $_SESSION['rol'] ?? '';
+        if ($rol !== 'admin' && $rol !== 'gerente') {
             http_response_code(403);
             die('<h1>403 — Sin permiso</h1>');
         }
@@ -69,20 +70,19 @@ class ProductController {
             );
             $stmt->execute([$nombre, $descripcion, $precio, $categoria, $imagen_url]);
 
-            $_SESSION['success'] = 'Producto creado correctamente.';
+            $_SESSION['flash'] = ['tipo' => 'exito', 'mensaje' => 'Producto creado correctamente.'];
             header('Location: /productos'); exit;
         }
 
         $error   = $_SESSION['error']   ?? null;
-        $success = $_SESSION['success'] ?? null;
-        unset($_SESSION['error'], $_SESSION['success']);
+        unset($_SESSION['error']);
         require_once __DIR__ . '/../views/producto_form.php';
     }
 
     public function edit() {
         $this->requireAdmin();
 
-        $id = $_GET['id'] ?? null;
+        $id = intval($_GET['id'] ?? 0);
         if (!$id) { header('Location: /productos'); exit; }
 
         $db   = getDB();
@@ -103,38 +103,40 @@ class ProductController {
             );
             $stmt->execute([$nombre, $descripcion, $precio, $categoria, $imagen_url, $id]);
 
-            $_SESSION['success'] = 'Producto actualizado.';
+            $_SESSION['flash'] = ['tipo' => 'exito', 'mensaje' => 'Producto actualizado.'];
             header('Location: /productos'); exit;
         }
 
-        $error   = $_SESSION['error']   ?? null;
-        $success = $_SESSION['success'] ?? null;
-        unset($_SESSION['error'], $_SESSION['success']);
+        $error = $_SESSION['error'] ?? null;
+        unset($_SESSION['error']);
         require_once __DIR__ . '/../views/producto_form.php';
     }
 
     public function delete() {
         $this->requireAdmin();
 
-        $id = $_GET['id'] ?? null;
+        $id = intval($_GET['id'] ?? 0);
         if (!$id) { header('Location: /productos'); exit; }
 
         $db   = getDB();
         $stmt = $db->prepare('DELETE FROM products WHERE id = ?');
         $stmt->execute([$id]);
 
-        $_SESSION['success'] = 'Producto eliminado.';
+        $_SESSION['flash'] = ['tipo' => 'exito', 'mensaje' => 'Producto eliminado.'];
         header('Location: /productos'); exit;
     }
 
+    // Endpoint interno para otros microservicios
     public function api() {
-        $id   = intval($_GET['id'] ?? 0);
+        $id = intval($_GET['id'] ?? 0);
         $db   = getDB();
-        $stmt = $db->prepare('SELECT id, nombre, precio, imagen_url FROM products WHERE id = ?');
+        $stmt = $db->prepare('SELECT id, nombre, precio, imagen_url, categoria FROM products WHERE id = ?');
         $stmt->execute([$id]);
         $prod = $stmt->fetch();
-        header('Content-Type: application/json');
-        echo json_encode($prod ?: []);
+        // Limpiar buffer para evitar BOM u output previo
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($prod ?: new stdClass());
         exit;
     }
 }
