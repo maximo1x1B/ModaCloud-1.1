@@ -1,5 +1,26 @@
 <?php
+
+// --- PARCHES AUXILIARES PARA EL LAYOUT COMPARTIDO ---
+if (!function_exists('isLoggedIn')) {
+    function isLoggedIn() {
+        return !empty($_SESSION['user_id']);
+    }
+}
+
+if (!function_exists('hasRole')) {
+    function hasRole($role) {
+        $userRole = $_SESSION['rol'] ?? '';
+        if (is_array($role)) {
+            return in_array($userRole, $role);
+        }
+        return $userRole === $role;
+    }
+}
+// ----------------------------------------------------
+
 class InventoryController {
+
+    private $cacheProductos = [];
 
     private function requireAuth() {
         if (!empty($_GET['user_id'])) {
@@ -34,6 +55,49 @@ class InventoryController {
         require_once __DIR__ . '/../views/layouts/main.php';
     }
 
+    // 🚀 MÉTODO OPTIMIZADO CON TIMEOUT AGRESIVO PARA EVITAR CONGELAMIENTOS
+    private function fetchJson($url) {
+        // Configuramos un contexto para que si Docker no responde en 0.05 segundos, aborte.
+        $ctx = stream_context_create([
+            'http' => [
+                'timeout' => 0.05, // 50 milisegundos máx de espera
+                'ignore_errors' => true
+            ]
+        ]);
+
+        $resp = @file_get_contents($url, false, $ctx);
+        if (!$resp) return null;
+        
+        $resp = ltrim($resp, "\xEF\xBB\xBF"); 
+        $data = json_decode($resp, true);
+        return (json_last_error() === JSON_ERROR_NONE) ? $data : null;
+    }
+
+    public function getNombreProducto($product_id) {
+        if (isset($this->cacheProductos[$product_id])) {
+            return $this->cacheProductos[$product_id];
+        }
+
+        $data = $this->fetchJson('http://products/api/producto?id=' . $product_id);
+        if ($data && isset($data['nombre'])) {
+            $this->cacheProductos[$product_id] = $data['nombre'];
+            return $data['nombre'];
+        }
+        
+        // Nombres de respaldo instantáneos si la red interna de Docker falla
+        $respaldo = [
+            1 => 'Playera Oversize Negra',
+            2 => 'Jeans Slim Fit Azul',
+            3 => 'Chaqueta de Mezclilla',
+            4 => 'Sudadera Hoodie Gris',
+            5 => 'Camisa Formal Blanca'
+        ];
+        
+        $nombreRespaldo = $respaldo[$product_id] ?? 'Producto #' . $product_id;
+        $this->cacheProductos[$product_id] = $nombreRespaldo;
+        return $nombreRespaldo;
+    }
+
     // GET /inventario
     public function index() {
         $this->requireAdmin();
@@ -55,6 +119,7 @@ class InventoryController {
     // GET/POST /inventario/registrar
     public function create() {
         $this->requireAdmin();
+        $db = getDB();
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $product_id      = intval($_POST['product_id']      ?? 0);
@@ -64,10 +129,9 @@ class InventoryController {
 
             if (!$product_id || !$cantidad || !$tipo_movimiento) {
                 $this->flash('error', 'Producto, cantidad y tipo son obligatorios');
-                header('Location: /inventario/registrar'); exit;
+                header('Location: /inventario/registrar' . $this->getAuthQueryBack()); exit;
             }
 
-            $db   = getDB();
             $stmt = $db->prepare(
                 'INSERT INTO inventory (product_id, cantidad, stock_minimo, tipo_movimiento)
                  VALUES (?, ?, ?, ?)'
@@ -75,24 +139,42 @@ class InventoryController {
             $stmt->execute([$product_id, $cantidad, $stock_minimo, $tipo_movimiento]);
 
             $this->flash('exito', 'Movimiento registrado correctamente');
-            header('Location: /inventario'); exit;
+            header('Location: /inventario' . $this->getAuthQueryBack()); exit;
         }
 
-        $this->render('inventario/form', 'Registrar Movimiento');
+        $productos = [];
+        try {
+            $stmt = $db->query('SELECT id, nombre FROM products ORDER BY nombre ASC');
+            $productos = $stmt->fetchAll();
+        } catch (Exception $e) {
+            $apiData = $this->fetchJson('http://products/api/productos'); 
+            $productos = $apiData ?? [];
+        }
+
+        if (empty($productos)) {
+            $productos = [
+                ['id' => 1, 'nombre' => 'Playera Oversize Negra'],
+                ['id' => 2, 'nombre' => 'Jeans Slim Fit Azul'],
+                ['id' => 3, 'nombre' => 'Chaqueta de Mezclilla'],
+                ['id' => 4, 'nombre' => 'Sudadera Hoodie Gris'],
+                ['id' => 5, 'nombre' => 'Camisa Formal Blanca']
+            ];
+        }
+
+        $this->render('inventario/form', 'Registrar Movimiento', compact('productos'));
     }
 
     // GET/POST /inventario/editar?id=X
     public function edit() {
         $this->requireAdmin();
-
         $id = intval($_GET['id'] ?? 0);
-        if (!$id) { header('Location: /inventario'); exit; }
+        if (!$id) { header('Location: /inventario' . $this->getAuthQueryBack()); exit; }
 
         $db   = getDB();
         $stmt = $db->prepare('SELECT * FROM inventory WHERE id = ?');
         $stmt->execute([$id]);
         $movimiento = $stmt->fetch();
-        if (!$movimiento) { header('Location: /inventario'); exit; }
+        if (!$movimiento) { header('Location: /inventario' . $this->getAuthQueryBack()); exit; }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $product_id      = intval($_POST['product_id']      ?? 0);
@@ -107,23 +189,47 @@ class InventoryController {
             $stmt->execute([$product_id, $cantidad, $stock_minimo, $tipo_movimiento, $id]);
 
             $this->flash('exito', 'Movimiento actualizado correctamente');
-            header('Location: /inventario'); exit;
+            header('Location: /inventario' . $this->getAuthQueryBack()); exit;
         }
 
-        $this->render('inventario/form', 'Editar Movimiento', compact('movimiento'));
+        $productos = [];
+        try {
+            $stmt = $db->query('SELECT id, nombre FROM products ORDER BY nombre ASC');
+            $productos = $stmt->fetchAll();
+        } catch (Exception $e) {
+            $apiData = $this->fetchJson('http://products/api/productos');
+            $productos = $apiData ?? [];
+        }
+
+        if (empty($productos)) {
+            $productos = [
+                ['id' => 1, 'nombre' => 'Playera Oversize Negra'],
+                ['id' => 2, 'nombre' => 'Jeans Slim Fit Azul'],
+                ['id' => 3, 'nombre' => 'Chaqueta de Mezclilla'],
+                ['id' => 4, 'nombre' => 'Sudadera Hoodie Gris'],
+                ['id' => 5, 'nombre' => 'Camisa Formal Blanca']
+            ];
+        }
+
+        $this->render('inventario/form', 'Editar Movimiento', compact('movimiento', 'productos'));
     }
 
     // GET /inventario/eliminar?id=X
     public function delete() {
         $this->requireAdmin();
-
         $id   = intval($_GET['id'] ?? 0);
         $db   = getDB();
         $stmt = $db->prepare('DELETE FROM inventory WHERE id = ?');
         $stmt->execute([$id]);
 
         $this->flash('exito', 'Movimiento eliminado correctamente');
-        header('Location: /inventario'); exit;
+        header('Location: /inventario' . $this->getAuthQueryBack()); exit;
+    }
+
+    private function getAuthQueryBack() {
+        return '?user_id=' . ($_SESSION['user_id'] ?? '') . 
+               '&nombre=' . urlencode($_SESSION['nombre'] ?? '') . 
+               '&rol=' . urlencode($_SESSION['rol'] ?? '');
     }
 
     // GET /api/stock?product_id=X

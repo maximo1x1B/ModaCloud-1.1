@@ -1,91 +1,66 @@
 <?php
 
 class Supplier {
-
     private $db;
-    private $table = 'suppliers';
 
     public function __construct($db) {
         $this->db = $db;
     }
 
-    // --------------------------------------------------------
     // Obtener todos los proveedores
-    // --------------------------------------------------------
     public function getAll() {
-        $sql  = "SELECT * FROM {$this->table} 
-                 ORDER BY created_at DESC";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute();
-        return $stmt->fetchAll();
+        $stmt = $this->db->query("SELECT * FROM suppliers ORDER BY id DESC");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    // --------------------------------------------------------
-    // Obtener proveedor por ID
-    // --------------------------------------------------------
+    // Obtener un proveedor por ID
     public function getById($id) {
-        $sql  = "SELECT * FROM {$this->table} 
-                 WHERE id = :id LIMIT 1";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([':id' => $id]);
-        return $stmt->fetch();
+        $stmt = $this->db->prepare("SELECT * FROM suppliers WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
     }
 
-    // --------------------------------------------------------
-    // Obtener productos de un proveedor
-    // --------------------------------------------------------
-    public function getProductos($supplier_id) {
-        $sql  = "SELECT p.* FROM products p
-                 INNER JOIN supplier_products sp ON sp.product_id = p.id
-                 WHERE sp.supplier_id = :supplier_id
-                 ORDER BY p.nombre ASC";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([':supplier_id' => $supplier_id]);
-        return $stmt->fetchAll();
-    }
-
-    // --------------------------------------------------------
-    // Crear proveedor
-    // --------------------------------------------------------
+    // 🌟 CREAR: Esta versión mapea inputs con minúsculas y mayúsculas por si acaso
     public function create($data) {
-        $sql  = "INSERT INTO {$this->table} 
-                 (nombre, rfc, telefono, email) 
-                 VALUES (:nombre, :rfc, :telefono, :email)";
+        // Normalizamos las llaves para que acepte tanto "Nombre" como "nombre"
+        $nombre   = $data['Nombre']   ?? ($data['nombre'] ?? '');
+        $rfc      = $data['RFC']      ?? ($data['rfc'] ?? '');
+        $telefono = $data['Teléfono'] ?? ($data['telefono'] ?? '');
+        $email    = $data['Email']    ?? ($data['email'] ?? '');
+
+        $sql = "INSERT INTO suppliers (nombre, rfc, telefono, email) VALUES (:nombre, :rfc, :telefono, :email)";
         $stmt = $this->db->prepare($sql);
+        
         return $stmt->execute([
-            ':nombre'   => $data['nombre'],
-            ':rfc'      => $data['rfc'],
-            ':telefono' => $data['telefono'],
-            ':email'    => $data['email'],
+            ':nombre'   => $nombre,
+            ':rfc'      => $rfc,
+            ':telefono' => $telefono,
+            ':email'    => $email
         ]);
     }
 
-    // --------------------------------------------------------
-    // Actualizar proveedor
-    // --------------------------------------------------------
+    // Actualizar un proveedor
     public function update($id, $data) {
-        $sql  = "UPDATE {$this->table} 
-                 SET nombre   = :nombre,
-                     rfc      = :rfc,
-                     telefono = :telefono,
-                     email    = :email
-                 WHERE id = :id";
+        $nombre   = $data['Nombre']   ?? ($data['nombre'] ?? '');
+        $rfc      = $data['RFC']      ?? ($data['rfc'] ?? '');
+        $telefono = $data['Teléfono'] ?? ($data['telefono'] ?? '');
+        $email    = $data['Email']    ?? ($data['email'] ?? '');
+
+        $sql = "UPDATE suppliers SET nombre = :nombre, rfc = :rfc, telefono = :telefono, email = :email WHERE id = :id";
         $stmt = $this->db->prepare($sql);
+        
         return $stmt->execute([
-            ':nombre'   => $data['nombre'],
-            ':rfc'      => $data['rfc'],
-            ':telefono' => $data['telefono'],
-            ':email'    => $data['email'],
             ':id'       => $id,
+            ':nombre'   => $nombre,
+            ':rfc'      => $rfc,
+            ':telefono' => $telefono,
+            ':email'    => $email
         ]);
     }
 
-    // --------------------------------------------------------
-    // Eliminar proveedor
-    // --------------------------------------------------------
+    // Eliminar un proveedor
     public function delete($id) {
-        $sql  = "DELETE FROM {$this->table} WHERE id = :id";
-        $stmt = $this->db->prepare($sql);
-        return $stmt->execute([':id' => $id]);
+        $stmt = $this->db->prepare("DELETE FROM suppliers WHERE id = ?");
+        return $stmt->execute([$id]);
     }
 }
